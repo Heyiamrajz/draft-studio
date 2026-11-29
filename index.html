@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Check sentence length and repeated wording, and find more natural phrasing for English and Finnish drafts.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Draft Studio · Writing checker</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="./" aria-label="Draft Studio home"><span class="brand-mark" aria-hidden="true">D<span>.</span></span> Draft Studio</a>
+      <a class="about-link" href="#method">How it works</a>
+    </div>
+  </header>
+  <main class="shell">
+    <section class="intro" aria-labelledby="page-title">
+      <h1 id="page-title">Make every draft<br><em>sound like you.</em></h1>
+      <p>Find patterns that make your writing hard to read, then choose edits that make it clearer and more natural.</p>
+    </section>
+    <section class="workspace" aria-label="Writing workspace">
+      <div class="editor panel">
+        <div class="panel-header">
+          <div class="heading-group">
+            <span class="panel-icon" aria-hidden="true">≡</span>
+            <label for="draft">Your draft</label>
+          </div>
+          <button class="text-button" type="button" id="sample">Load example</button>
+        </div>
+        <textarea id="draft" spellcheck="false" placeholder="Paste your text or start writing here…" aria-describedby="editor-note"></textarea>
+        <div class="editor-bottom">
+          <span id="editor-note">No fixed word limit</span>
+          <div class="draft-actions">
+            <button class="text-button" type="button" id="upload">Open .txt</button>
+            <input type="file" id="file" accept=".txt,text/plain" hidden>
+            <button class="text-button" type="button" id="clear" disabled>Clear</button>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="language">
+            <label for="language">Language</label>
+            <select id="language">
+              <option value="en">English</option>
+              <option value="fi">Suomi (Finnish)</option>
+            </select>
+          </div>
+          <button class="primary" type="button" id="run">Check writing</button>
+        </div>
+      </div>
+      <div class="review panel">
+        <div class="panel-header">
+          <div class="heading-group">
+            <span class="panel-icon spark" aria-hidden="true">✦</span>
+            <h2>Writing review</h2>
+          </div>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Review mode">
+          <button type="button" id="check-tab" role="tab" aria-controls="check-panel" aria-selected="true">Check text</button>
+          <button type="button" id="rewrite-tab" role="tab" aria-controls="rewrite-panel" aria-selected="false" tabindex="-1">Humanize</button>
+          <button type="button" id="references-tab" role="tab" aria-controls="references-panel" aria-selected="false" tabindex="-1">References</button>
+        </div>
+        <section id="check-panel" role="tabpanel" aria-labelledby="check-tab" tabindex="0">
+          <div class="empty" id="check-empty">
+            <span class="empty-icon chart" aria-hidden="true"><i></i><i></i><i></i></span>
+            <h3>See how your draft reads</h3>
+            <p>Check your draft for long sentences, repeated wording, and other patterns worth reviewing.</p>
+          </div>
+          <div class="results" id="check-results" hidden>
+            <dl class="metrics" id="metrics"></dl>
+            <h3>Patterns to review</h3>
+            <div id="issues" class="issues"></div>
+          </div>
+        </section>
+        <section id="rewrite-panel" role="tabpanel" aria-labelledby="rewrite-tab" tabindex="0" hidden>
+          <div class="empty" id="rewrite-empty">
+            <span class="empty-icon" aria-hidden="true">✦</span>
+            <h3>Find more natural wording</h3>
+            <p>Generate plain-language suggestions, choose what fits, and compare the revised draft.</p>
+          </div>
+          <div class="results" id="rewrite-results" hidden>
+            <p id="edit-count" class="edit-count"></p>
+            <fieldset class="suggestions" id="suggestions">
+              <legend class="sr-only">Wording suggestions for the preview</legend>
+            </fieldset>
+            <label class="preview-label" for="preview">Revised draft</label>
+            <textarea id="preview" readonly spellcheck="false"></textarea>
+            <div class="preview-actions">
+              <button class="secondary" type="button" id="copy">Copy text</button>
+              <button class="secondary" type="button" id="use">Use in editor</button>
+              <button class="text-button" type="button" id="download">Save .txt</button>
+            </div>
+          </div>
+        </section>
+        <section id="references-panel" role="tabpanel" aria-labelledby="references-tab" tabindex="0" hidden>
+          <div class="results">
+            <h3 class="reference-heading">Laurea referencing</h3>
+            <p class="muted">Review common author–date formatting and format a source you have checked.</p>
+            <div id="reference-results" hidden>
+              <p id="reference-summary" class="muted"></p>
+              <div id="reference-issues" class="issues"></div>
+            </div>
+            <details class="reference-builder">
+              <summary>Format a source</summary>
+              <form id="reference-form">
+                <label>Source type
+                  <select id="source-type" name="type">
+                    <option value="book">Book</option>
+                    <option value="web">Web page</option>
+                    <option value="journal">Journal article with a DOI</option>
+                  </select>
+                </label>
+                <label>Author(s), organisation, or title if there is no author
+                  <textarea name="authors" rows="2" required placeholder="Smith, A. (one author per line)"></textarea>
+                </label>
+                <div class="form-columns">
+                  <label>Year
+                    <input name="year" required pattern="[0-9]{4}[a-z]?|n[.]d[.]" placeholder="2025 or n.d.">
+                  </label>
+                  <label>Page or locator, if applicable
+                    <input name="locator" placeholder="34-36 or para. 6">
+                  </label>
+                </div>
+                <label>Title in sentence case<input name="title" required></label>
+                <div id="source-fields" class="source-fields"></div>
+                <button type="submit" class="secondary">Format reference</button>
+              </form>
+              <div id="formatted" hidden>
+                <label for="reference-output">In-text and list references</label>
+                <textarea id="reference-output" rows="6" readonly></textarea>
+                <button id="reference-copy" class="text-button" type="button">Copy references</button>
+              </div>
+            </details>
+            <details class="reference-builder">
+              <summary>Laurea checklist</summary>
+              <ul>
+                <li>Write (Author 2025, 34) or Author (2025, 34). Include a page or available locator for a quotation.</li>
+                <li>Use every surname on the first mention of three to five authors. Later mentions can use the first surname and “et al.”. With six or more authors, “et al.” can be used from the first mention.</li>
+                <li>Use “and” in running English text and “&amp;” inside parentheses and in the list.</li>
+                <li>Match every citation to a reference entry and put entries in alphabetical order. Use sentence case for titles.</li>
+                <li>Verify each source and any access date yourself. Cite the source you consulted and follow the assignment’s rules for AI use and disclosure.</li>
+              </ul>
+              <p class="muted">Based on Sebastian King’s <cite>Guidelines for Referencing</cite>, Laurea University of Applied Sciences, 7 May 2026, sections 3 and 4.</p>
+            </details>
+          </div>
+        </section>
+        <div class="review-note">Writing patterns alone can’t establish authorship.</div>
+      </div>
+    </section>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+    <details id="method">
+      <summary>How it works</summary>
+      <div class="method-copy">
+        <p><strong>Check text</strong> counts words, sentences, and paragraphs, and points out long sentences and repeated terms. It measures writing style and gives no AI or human authorship percentage.</p>
+        <p><strong>Humanize</strong> uses English and Finnish plain-language rules to suggest wording changes. Each change is optional. Review suggestions in context before using them.</p>
+        <p><strong>Privacy.</strong> Both tools run entirely in this browser. The app does not upload, track, or keep a copy of your draft. Very large drafts depend on the memory available on your device.</p>
+      </div>
+    </details>
+    <noscript><p>Enable JavaScript to check or edit your text in this browser.</p></noscript>
+  </main>
+  <footer class="shell site-footer"><span>Draft Studio</span><span>Text processed on your device</span></footer>
+</body>
+</html>
