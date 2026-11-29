@@ -46,6 +46,7 @@ a { color: var(--green); }
 textarea::placeholder { color: var(--muted); }
 .editor-bottom, .controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .55rem; padding: .55rem 1.15rem; }
 .editor-bottom { color: var(--muted); font-size: .875rem; }
+.file-types { margin: -.25rem 1.15rem .65rem; color: var(--muted); font-size: .875rem; }
 .draft-actions { display: flex; gap: .55rem; }
 .controls { background: var(--soft); border-top: 1px solid var(--line); padding-block: .8rem; }
 .language { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }

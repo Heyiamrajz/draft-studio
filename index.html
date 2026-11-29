@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Check sentence length and repeated wording, and find more natural phrasing for English and Finnish drafts.">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; worker-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
   <title>Draft Studio · Writing checker</title>
   <link rel="stylesheet" href="./style.css">
   <script defer src="./app.js"></script>
@@ -30,15 +30,16 @@
           </div>
           <button class="text-button" type="button" id="sample">Load example</button>
         </div>
-        <textarea id="draft" spellcheck="false" placeholder="Paste your text or start writing here…" aria-describedby="editor-note"></textarea>
+        <textarea id="draft" spellcheck="false" placeholder="Paste text, open a document, or start writing here…" aria-describedby="editor-note"></textarea>
         <div class="editor-bottom">
           <span id="editor-note">No fixed word limit</span>
           <div class="draft-actions">
-            <button class="text-button" type="button" id="upload">Open .txt</button>
-            <input type="file" id="file" accept=".txt,text/plain" hidden>
+            <button class="text-button" type="button" id="upload" aria-describedby="file-types">Open file</button>
+            <input type="file" id="file" accept=".pdf,.docx,.doc,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/msword,text/plain" hidden>
             <button class="text-button" type="button" id="clear" disabled>Clear</button>
           </div>
         </div>
+        <p id="file-types" class="file-types">PDF, Word (.docx, .doc), or plain text (.txt)</p>
         <div class="controls">
           <div class="language">
             <label for="language">Language</label>
@@ -155,7 +156,8 @@
       <div class="method-copy">
         <p><strong>Check text</strong> counts words, sentences, and paragraphs, and points out long sentences and repeated terms. It measures writing style and gives no AI or human authorship percentage.</p>
         <p><strong>Humanize</strong> uses English and Finnish plain-language rules to suggest wording changes. Each change is optional. Review suggestions in context before using them.</p>
-        <p><strong>Privacy.</strong> Both tools run entirely in this browser. The app does not upload, track, or keep a copy of your draft. Very large drafts depend on the memory available on your device.</p>
+        <p><strong>Files.</strong> “Open file” extracts text from PDF, Word, and plain-text documents. Review the imported text, especially if the document has columns or tables. Scanned PDF pages need a searchable text layer. Revised drafts can be saved as plain text.</p>
+        <p><strong>Privacy.</strong> File import and writing tools run entirely in this browser. The app does not upload, track, or keep a copy of your draft. Very large drafts depend on the memory available on your device.</p>
       </div>
     </details>
     <noscript><p>Enable JavaScript to check or edit your text in this browser.</p></noscript>

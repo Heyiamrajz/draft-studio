@@ -18,6 +18,7 @@ let working = false;
 let workerFailed = false;
 let rewrite = null;
 let previewRevision = 0;
+let activeImport;
 
 const examples = {
   en: "In order to understand what students needed, we conducted an analysis of feedback from a large number of participants. We decided to review the feedback on a regular basis. As Rivera puts it, “students use feedback to plan their next steps” (2025, 34).\n\nPrior to making changes, we discussed the results with students. Due to the fact that some students worked evenings, we also offered a morning session.\n\nReferences\nRivera, M. 2025. Feedback in practice. Helsinki: Example Press.",
@@ -61,6 +62,9 @@ function report(message) {
 }
 
 function draftChanged() {
+  activeImport?.abort();
+  activeImport = undefined;
+  run.disabled = working;
   revision++;
   rewrite = null;
   preview.value = "";
@@ -200,7 +204,7 @@ function renderReferences(result) {
 }
 
 async function processDraft() {
-  if (working) return;
+  if (working || activeImport) return;
   const source = draft.value;
   if (!source.trim()) {
     report("Paste, type, or open some text to get started.");
@@ -231,7 +235,7 @@ async function processDraft() {
     if (current === revision) report("The draft could not be processed. Reload the page or try a smaller section.");
   } finally {
     working = false;
-    run.disabled = false;
+    run.disabled = Boolean(activeImport);
   }
 }
 
@@ -278,20 +282,39 @@ $("clear").addEventListener("click", () => {
   draft.focus();
 });
 $("upload").addEventListener("click", () => $("file").click());
-$("file").addEventListener("change", async () => {
-  const file = $("file").files[0];
-  $("file").value = "";
+$("file").addEventListener("change", async ({ currentTarget }) => {
+  const file = currentTarget.files[0];
+  currentTarget.value = "";
   if (!file) return;
   if (draft.value.trim() && !confirm("Replace the text in the editor with this file?")) return;
   const current = revision;
+  activeImport?.abort();
+  const controller = new AbortController();
+  activeImport = controller;
+  run.disabled = true;
+  const isCurrent = () => activeImport === controller && current === revision;
+  report("Opening " + file.name + " locally…");
   try {
-    const text = await file.text();
-    if (current !== revision) return;
+    const { openDocument } = await import("./documents.js");
+    const { text, unreadablePages } = await openDocument(file, {
+      signal: controller.signal,
+      onPage(page, total) {
+        if (isCurrent()) report("Reading PDF page " + counts.format(page) + " of " + counts.format(total) + "…");
+      }
+    });
+    if (!isCurrent()) return;
     draft.value = text;
     draftChanged();
     draft.focus();
-  } catch {
-    report("That file could not be read. Try another plain-text file.");
+    const pageNote = unreadablePages ? " " + numberLabel(unreadablePages, "page") + " had no readable text." : "";
+    report("Opened " + file.name + "." + pageNote);
+  } catch (error) {
+    if (isCurrent()) report(error.name === "DocumentImportError" ? error.message : "The document reader couldn’t start. Reload Draft Studio and try again.");
+  } finally {
+    if (activeImport === controller) {
+      activeImport = undefined;
+      run.disabled = working;
+    }
   }
 });
 run.addEventListener("click", processDraft);

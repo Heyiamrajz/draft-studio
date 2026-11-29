@@ -1,0 +1,15 @@
+{
+  "dependencies": {
+    "@file-viewer/doc": "3.3.7",
+    "esbuild": "0.27.7",
+    "mammoth": "1.13.0",
+    "pdfjs-dist": "6.5.438"
+  },
+  "name": "draft-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}
