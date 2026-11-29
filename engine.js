@@ -2,8 +2,6 @@
 
 const rules = {
   en: {
-    "a large number of": "many",
-    "a small number of": "a few",
     "at all times": "always",
     "at the present time": "now",
     "by means of": "using",
@@ -12,24 +10,16 @@ const rules = {
     "due to the fact that": "because",
     "during the course of": "during",
     "for a period of": "for",
-    "for the purpose of": "for",
-    "has the ability to": "can",
-    "have the ability to": "can",
-    "in a timely manner": "promptly",
-    "in accordance with": "under",
     "in advance of": "before",
     "in close proximity to": "near",
     "in conjunction with": "together with",
-    "in connection with": "about",
     "in excess of": "more than",
     "in lieu of": "instead of",
     "in order to": "to",
     "in spite of the fact that": "although",
     "in the absence of": "without",
     "in the event that": "if",
-    "in the near future": "soon",
     "in the process of reviewing": "reviewing",
-    "in the year": "in",
     "made a decision to": "decided to",
     "make a decision about": "decide on",
     "on a daily basis": "daily",
@@ -37,41 +27,21 @@ const rules = {
     "on an annual basis": "annually",
     "on account of": "because of",
     "prior to": "before",
-    "provided that": "if",
     "subsequent to": "after",
     "take into consideration": "consider",
     "the majority of": "most",
-    "the question of whether": "whether",
     "until such time as": "until",
-    "whether or not": "whether",
     "with regard to": "about",
-    "with the exception of": "except for",
-    "without further delay": "right away",
-    "utilize": "use",
-    "utilized": "used",
-    "utilizing": "using"
+    "with the exception of": "except for"
   },
   fi: {
-    "haluan tuoda esille, että": "haluan mainita, että",
-    "johtuen siitä, että": "koska",
-    "käydään läpi yksityiskohtaisesti": "käsitellään tarkasti",
     "lopputuloksena syntyi": "tuloksena syntyi",
-    "niissä tapauksissa, joissa": "silloin, kun",
     "nykyisellä hetkellä": "nyt",
-    "on mahdollista, että": "voi olla, että",
-    "on syytä huomioida, että": "on hyvä huomata, että",
-    "on tärkeää painottaa, että": "on tärkeää korostaa, että",
     "suorittaa analyysi": "tehdä analyysi",
-    "tarkoituksenamme on": "tavoitteemme on",
     "teimme päätöksen": "päätimme",
     "toteutettiin kysely": "tehtiin kysely",
     "tulevaisuudessa myöhemmin": "myöhemmin",
-    "tässä kyseisessä": "tässä",
-    "tämän kyseisen": "tämän",
-    "viikoittaisella tasolla": "viikoittain",
-    "vuosittaisella tasolla": "vuosittain",
-    "yhteistyössä yhdessä": "yhteistyössä",
-    "implementoida": "ottaa käyttöön"
+    "yhteistyössä yhdessä": "yhteistyössä"
   }
 };
 
@@ -104,7 +74,7 @@ function referenceIndex(text) {
   return referenceHeading.exec(text)?.index ?? text.length;
 }
 
-function protectedSpans(text) {
+function protectedSpans(text, protectedTerms) {
   const markdownAndLinks = /(?:^[ \t]*>[^\n]*|^[ \t]{4,}\S[^\n]*(?:\n[ \t]{4,}\S[^\n]*)*|(?:https?:\/\/|www\.)[^\s<>]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|<[^<>\r\n]+>|\[[^\]\r\n]*\]\([^)\r\n]*\)|\[(?:\d+[-–, ]*)+\])/gim;
   const fencedAndInlineCode = new RegExp("\x60{3}[\\s\\S]*?(?:\x60{3}|$)|\x60[^\x60\\n]+\x60", "g");
   const spans = [];
@@ -115,9 +85,18 @@ function protectedSpans(text) {
   };
   addSpans(fencedAndInlineCode);
   addSpans(markdownAndLinks);
-  addSpans(new RegExp(quoteSource, "gu"));
+  addSpans(new RegExp(quoteSource.replaceAll("\\n", ""), "gu"));
   addSpans(/(?<![\p{L}\p{N}])'[^'\n]+'(?![\p{L}\p{N}])/gu);
-  addSpans(/\([^()\n]+\)/g, candidate => yearInside.test(candidate));
+  addSpans(/\([^()]+\)/g, candidate => yearInside.test(candidate));
+  const terms = [...new Set(protectedTerms.split(/\r?\n/).map(term => term.trim()).filter(Boolean))];
+  if (terms.length) {
+    const alternatives = terms.sort((a, b) => b.length - a.length)
+      .map(term => escapeRegExp(term).replace(/[ \t]+/g, "[ \\t]+"));
+    const termPattern = new RegExp("(?<![\\p{L}\\p{M}\\p{N}])(?=(" + alternatives.join("|") + ")(?![\\p{L}\\p{M}\\p{N}]))", "giu");
+    for (const match of text.matchAll(termPattern)) {
+      spans.push([match.index, match.index + match[1].length]);
+    }
+  }
   const listStart = referenceIndex(text);
   if (listStart < text.length) spans.push([listStart, text.length]);
 
@@ -137,7 +116,7 @@ function matchCase(original, replacement, language) {
   return replacement;
 }
 
-function findEdits(text, language) {
+function findEdits(text, language, protectedTerms) {
   const phrase = phrasePatterns[language];
   const edits = [];
   for (const match of text.matchAll(phrase)) {
@@ -145,30 +124,22 @@ function findEdits(text, language) {
     const key = before.toLocaleLowerCase(language).replace(/[ \t]+/g, " ");
     edits.push({
       start: match.index, end: match.index + before.length, before,
-      after: matchCase(before, rules[language][key], language), key
+      after: matchCase(before, rules[language][key], language)
     });
   }
-  if (!edits.length) return { edits, groups: [] };
-  const spans = protectedSpans(text);
+  if (!edits.length) return edits;
+  const spans = protectedSpans(text, protectedTerms);
   let spanIndex = 0;
-  const safeEdits = edits.filter(edit => {
+  return edits.filter(edit => {
     while (spanIndex < spans.length && spans[spanIndex][1] <= edit.start) spanIndex++;
     return spanIndex === spans.length || spans[spanIndex][0] >= edit.end;
   });
-  const groups = new Map();
-  for (const edit of safeEdits) {
-    if (!groups.has(edit.key)) groups.set(edit.key, { key: edit.key, before: edit.key, after: rules[language][edit.key], count: 0 });
-    groups.get(edit.key).count++;
-  }
-  return { edits: safeEdits, groups: [...groups.values()] };
 }
 
-function applyEdits(text, edits, enabledKeys) {
-  const enabled = new Set(enabledKeys);
+function applyEdits(text, edits) {
   const fragments = [];
   let cursor = 0;
   for (const edit of edits) {
-    if (!enabled.has(edit.key)) continue;
     fragments.push(text.slice(cursor, edit.start), edit.after);
     cursor = edit.end;
   }
@@ -276,11 +247,11 @@ function checkReferences(text) {
   return { count: inText.length, hasList, warnings: warnings.slice(0, 20), warningCount: warnings.length };
 }
 
-function answer({ kind, text, language, edits, keys }) {
+function answer({ kind, text, language, edits, protectedTerms = "" }) {
   if (kind === "check") return analyze(text, language);
-  if (kind === "rewrite") return findEdits(text, language);
+  if (kind === "rewrite") return findEdits(text, language, protectedTerms);
   if (kind === "references") return checkReferences(text);
-  if (kind === "preview") return applyEdits(text, edits, keys);
+  if (kind === "preview") return applyEdits(text, edits);
   throw new Error("Unknown request");
 }
 

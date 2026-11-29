@@ -82,13 +82,21 @@ select { background: var(--white); max-width: 100%; min-height: 42px; padding: .
 .issue button { display: block; text-align: left; overflow-wrap: anywhere; }
 .issue small { color: var(--muted); font-size: .875rem; }
 .edit-count { margin: 0 0 .55rem; color: var(--muted); }
-.suggestions { display: grid; max-height: 225px; min-width: 0; overflow: auto; margin: 0 0 1rem; padding: 0; border: 0; }
-.suggestions:empty { display: none; }
-.suggestion { display: flex; align-items: start; gap: .55rem; padding: .42rem .3rem; border-bottom: 1px solid var(--line); cursor: pointer; overflow-wrap: anywhere; }
-.suggestion input { accent-color: var(--green); margin: .35rem 0 0; flex: none; }
-.suggestion del { color: #7a3c38; }
-.suggestion strong { color: var(--green); }
-.suggestion small { color: var(--muted); }
+.rewrite-settings { margin: .65rem 1.15rem 0; padding: .5rem 0; border: 0; }
+.rewrite-settings label { display: block; margin: .55rem 0 .25rem; font-weight: 650; }
+.rewrite-settings textarea { display: block; width: 100%; padding: .45rem .65rem; border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+.rewrite-settings p { margin: .25rem 0 0; color: var(--muted); font-size: .875rem; }
+.suggestions { min-width: 0; margin: 0 0 .7rem; padding: 0; border: 0; }
+.suggestion { margin: 0 0 .55rem; border: 1px solid var(--line); border-radius: 9px; padding: .55rem .65rem; overflow-wrap: anywhere; }
+.suggestion label { display: flex; align-items: baseline; gap: .45rem; font-size: .875rem; font-weight: 700; cursor: pointer; }
+.suggestion input { accent-color: var(--green); flex: none; }
+.comparison { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; margin-top: .45rem; }
+.comparison p { margin: 0; font-size: .875rem; }
+.comparison strong { display: block; color: var(--muted); }
+.comparison mark { background: var(--mint); color: var(--deep-green); font-weight: 750; }
+.comparison p:first-child mark { background: #f8e9e6; color: #673632; }
+.suggestion-pages { display: flex; align-items: center; justify-content: space-between; gap: .4rem; margin: -.3rem 0 .65rem; }
+.suggestion-pages p { margin: 0; font-size: .875rem; color: var(--muted); text-align: center; }
 .preview-label { display: block; font-weight: 750; margin-bottom: .35rem; }
 #preview { display: block; padding: .65rem; width: 100%; height: 9rem; border-radius: 9px; border: 1px solid var(--line); resize: vertical; background: var(--soft); }
 .preview-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
@@ -108,6 +116,7 @@ summary { width: fit-content; color: var(--green); font-weight: 700; scroll-marg
 }
 @media (max-width: 380px) {
   .controls > .primary { width: 100%; }
+  .comparison { grid-template-columns: 1fr; }
 }
 .muted { color: var(--muted); }
 .results .reference-heading { margin: 0; }

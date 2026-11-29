@@ -6,6 +6,8 @@ const language = $("language");
 const run = $("run");
 const status = $("status");
 const preview = $("preview");
+const protectedTerms = $("protected-terms");
+const suggestionsPerPage = 4;
 const modes = ["check", "rewrite", "references"];
 const actions = { check: "Check writing", rewrite: "Suggest edits", references: "Check references" };
 const worker = new Worker(new URL("./engine.js", document.currentScript.src));
@@ -61,18 +63,22 @@ function report(message) {
   status.textContent = message;
 }
 
+function clearRewrite() {
+  rewrite = null;
+  preview.value = "";
+  $("rewrite-results").hidden = true;
+  $("rewrite-empty").hidden = false;
+}
+
 function draftChanged() {
   activeImport?.abort();
   activeImport = undefined;
   run.disabled = working;
   revision++;
-  rewrite = null;
-  preview.value = "";
+  clearRewrite();
   $("clear").disabled = !draft.value;
   $("check-results").hidden = true;
   $("check-empty").hidden = false;
-  $("rewrite-results").hidden = true;
-  $("rewrite-empty").hidden = false;
   $("reference-results").hidden = true;
   report("");
 }
@@ -147,48 +153,87 @@ function renderCheck(result) {
 
 function setPreviewButtons(disabled) {
   for (const id of ["copy", "use", "download"]) $(id).disabled = disabled;
+  if (!rewrite?.selected.size) $("use").disabled = true;
 }
 
 async function renderPreview() {
   const current = ++previewRevision;
   const snapshot = rewrite;
-  const keys = [...$("suggestions").querySelectorAll("input:checked")].map(input => input.value);
+  const edits = [...snapshot.selected].sort((a, b) => a - b).map(index => snapshot.edits[index]);
   setPreviewButtons(true);
   try {
-    const updated = await request("preview", snapshot.source, { edits: snapshot.edits, keys });
+    const updated = edits.length ? await request("preview", snapshot.source, { edits }) : snapshot.source;
     if (snapshot !== rewrite || current !== previewRevision) return;
     preview.value = updated;
     setPreviewButtons(false);
     $("edit-count").textContent = snapshot.edits.length
-      ? numberLabel(keys.length, "wording option") + " selected"
+      ? counts.format(edits.length) + " of " + counts.format(snapshot.edits.length) + " edits selected"
       : "No matching wording suggestions. Your draft is shown below.";
   } catch (error) {
     if (snapshot === rewrite && current === previewRevision) report("The preview could not be updated. Try generating suggestions again.");
   }
 }
 
-async function renderRewrite(source, result) {
-  rewrite = { source, edits: result.edits };
-  const suggestions = $("suggestions");
-  for (const row of suggestions.querySelectorAll("label")) row.remove();
-  suggestions.hidden = !result.groups.length;
-  for (const group of result.groups) {
-    const label = element("label", "", "suggestion");
+function contextAround(source, edit, segmenter) {
+  const start = Math.max(0, edit.start - 260);
+  const end = Math.min(source.length, edit.end + 260);
+  const nearby = source.slice(start, end);
+  const hit = segmenter?.segment(nearby).containing(edit.start - start);
+  const left = hit ? start + hit.index : start;
+  const right = hit ? Math.max(edit.end, left + hit.segment.length) : end;
+  return {
+    lead: (left === start && start > 0 ? "…" : "") + source.slice(left, edit.start).trimStart(),
+    tail: source.slice(edit.end, right).trimEnd() + (right === end && end < source.length ? "…" : "")
+  };
+}
+
+function renderSuggestions() {
+  const { source, edits, selected, page } = rewrite;
+  const list = $("suggestion-list");
+  list.replaceChildren();
+  $("suggestions").hidden = !edits.length;
+  $("suggestion-pages").hidden = edits.length <= suggestionsPerPage;
+  if (!edits.length) return;
+  const start = page * suggestionsPerPage;
+  const end = Math.min(edits.length, start + suggestionsPerPage);
+  $("previous-suggestions").disabled = start === 0;
+  $("next-suggestions").disabled = end === edits.length;
+  $("suggestion-range").textContent = counts.format(start + 1) + "–" + counts.format(end) + " of " + counts.format(edits.length);
+  const segmenter = typeof Intl.Segmenter === "function"
+    ? new Intl.Segmenter(language.value, { granularity: "sentence" })
+    : undefined;
+  for (let index = start; index < end; index++) {
+    const edit = edits[index];
+    const row = element("div", "", "suggestion");
+    const label = element("label");
     const toggle = element("input");
     toggle.type = "checkbox";
-    toggle.value = group.key;
-    toggle.addEventListener("change", renderPreview);
-    const wording = element("span");
-    wording.append(
-      element("del", group.before), " → ", element("strong", group.after),
-      " ", element("small", "· " + numberLabel(group.count, "match"))
-    );
-    label.append(toggle, wording);
-    suggestions.append(label);
+    toggle.checked = selected.has(index);
+    toggle.setAttribute("aria-label", "Use this edit (" + edit.before + " → " + edit.after + "), suggestion " + counts.format(index + 1));
+    toggle.addEventListener("change", () => {
+      if (toggle.checked) selected.add(index);
+      else selected.delete(index);
+      renderPreview();
+    });
+    label.append(toggle, "Use this edit");
+    const context = contextAround(source, edit, segmenter);
+    const comparison = element("div", "", "comparison");
+    for (const [heading, phrase] of [["Original", edit.before], ["Suggested", edit.after]]) {
+      const excerpt = element("p");
+      excerpt.append(element("strong", heading), context.lead, element("mark", phrase), context.tail);
+      comparison.append(excerpt);
+    }
+    row.append(label, comparison);
+    list.append(row);
   }
+}
+
+function renderRewrite(source, edits) {
+  rewrite = { source, edits, selected: new Set(), page: 0 };
+  renderSuggestions();
   $("rewrite-empty").hidden = true;
   $("rewrite-results").hidden = false;
-  await renderPreview();
+  renderPreview();
 }
 
 function renderReferences(result) {
@@ -213,26 +258,28 @@ async function processDraft() {
   }
   const current = revision;
   const selected = mode;
+  const terms = protectedTerms.value;
+  const isCurrent = () => current === revision && (selected !== "rewrite" || terms === protectedTerms.value);
   working = true;
   run.disabled = true;
   report("Working on your draft…");
   try {
-    const result = await request(selected, source);
-    if (current !== revision) return;
+    const result = await request(selected, source, selected === "rewrite" ? { protectedTerms: terms } : {});
+    if (!isCurrent()) return;
     if (selected === "check") renderCheck(result);
-    if (selected === "rewrite") await renderRewrite(source, result);
+    if (selected === "rewrite") renderRewrite(source, result);
     if (selected === "references") renderReferences(result);
-    if (current === revision) report({
+    report({
       check: "Writing review ready.",
       rewrite: "Wording review ready. Select suggestions to update the preview.",
       references: "Reference review ready."
     }[selected]);
-    if (current === revision && selected === mode && window.matchMedia("(max-width: 760px)").matches) {
+    if (selected === mode && window.matchMedia("(max-width: 760px)").matches) {
       $(selected + "-panel").focus({ preventScroll: true });
       $(selected + "-tab").scrollIntoView({ block: "start" });
     }
   } catch {
-    if (current === revision) report("The draft could not be processed. Reload the page or try a smaller section.");
+    if (isCurrent()) report("The draft could not be processed. Reload the page or try a smaller section.");
   } finally {
     working = false;
     run.disabled = Boolean(activeImport);
@@ -264,6 +311,16 @@ $("check-tab").closest("[role=tablist]").addEventListener("keydown", event => {
   selectMode(next, true);
 });
 draft.addEventListener("input", draftChanged);
+protectedTerms.addEventListener("input", () => {
+  clearRewrite();
+  report("Run Suggest edits to apply your protection list.");
+});
+for (const [id, step] of [["previous-suggestions", -1], ["next-suggestions", 1]]) {
+  $(id).addEventListener("click", () => {
+    rewrite.page += step;
+    renderSuggestions();
+  });
+}
 language.addEventListener("change", () => {
   draft.lang = language.value;
   preview.lang = language.value;

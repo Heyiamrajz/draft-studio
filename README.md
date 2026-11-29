@@ -3,7 +3,7 @@
 Draft Studio is a browser-based writing checker, plain-language editor, and Laurea referencing helper for students.
 
 - **Check text** counts words, sentences, and paragraphs. It highlights long sentences and frequently repeated terms. These measurements describe writing style.
-- **Humanize** offers optional, rule-based wording edits in English and Finnish. Select the changes you want and inspect the revised text before copying or downloading it. The editor skips recognised quotations, citations, links, and reference sections.
+- **Humanize** offers optional, rule-based wording edits in English and Finnish. Compare each edit in context and select it individually. Protect exact words or phrases with a case-insensitive list. The editor skips recognised quotations, citations, links, and reference sections.
 - **References** flags common Laurea author–date formatting issues and formats books, web pages, and journal articles with a DOI from details you enter. Verify source details, which passages need attribution, and whether each citation has a matching reference entry.
 
 Use **Open file** to extract text from a searchable PDF, a Word document (.docx or .doc), or a plain-text file. Review the extracted order for files with columns or tables. Scanned PDF pages need OCR before import. The source file is never modified. Revised drafts can be saved as plain text.

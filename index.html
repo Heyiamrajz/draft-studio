@@ -76,6 +76,12 @@
           </div>
         </section>
         <section id="rewrite-panel" role="tabpanel" aria-labelledby="rewrite-tab" tabindex="0" hidden>
+          <details class="rewrite-settings">
+            <summary>Protect words or phrases</summary>
+            <label for="protected-terms">Terms to keep exactly as written</label>
+            <textarea id="protected-terms" rows="2" spellcheck="false" aria-describedby="protected-terms-note"></textarea>
+            <p id="protected-terms-note">Enter one term per line. Matching ignores capitalisation.</p>
+          </details>
           <div class="empty" id="rewrite-empty">
             <span class="empty-icon" aria-hidden="true">✦</span>
             <h3>Find more natural wording</h3>
@@ -84,8 +90,14 @@
           <div class="results" id="rewrite-results" hidden>
             <p id="edit-count" class="edit-count"></p>
             <fieldset class="suggestions" id="suggestions">
-              <legend class="sr-only">Wording suggestions for the preview</legend>
+              <legend class="sr-only">Review wording suggestions in context</legend>
+              <div id="suggestion-list"></div>
             </fieldset>
+            <div id="suggestion-pages" class="suggestion-pages" hidden>
+              <button class="text-button" id="previous-suggestions" type="button">Previous</button>
+              <p id="suggestion-range" aria-live="polite"></p>
+              <button class="text-button" id="next-suggestions" type="button">Next</button>
+            </div>
             <label class="preview-label" for="preview">Revised draft</label>
             <textarea id="preview" readonly spellcheck="false"></textarea>
             <div class="preview-actions">
@@ -155,7 +167,7 @@
       <summary>How it works</summary>
       <div class="method-copy">
         <p><strong>Check text</strong> counts words, sentences, and paragraphs, and points out long sentences and repeated terms. It measures writing style and gives no AI or human authorship percentage.</p>
-        <p><strong>Humanize</strong> uses English and Finnish plain-language rules to suggest wording changes. Each change is optional. Review suggestions in context before using them.</p>
+        <p><strong>Humanize</strong> uses English and Finnish plain-language rules to suggest wording changes. Compare each edit in context and choose the ones that preserve your meaning. Use the protection list for names, technical terms, and phrases that need to stay exact.</p>
         <p><strong>Files.</strong> “Open file” extracts text from PDF, Word, and plain-text documents. Review the imported text, especially if the document has columns or tables. Scanned PDF pages need a searchable text layer. Revised drafts can be saved as plain text.</p>
         <p><strong>Privacy.</strong> File import and writing tools run entirely in this browser. The app does not upload, track, or keep a copy of your draft. Very large drafts depend on the memory available on your device.</p>
       </div>
