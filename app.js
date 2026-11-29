@@ -252,8 +252,9 @@ function renderRewrite(source, edits) {
 function renderReferenceFindings(result, prefix = "", locateIn = draft) {
   const warnings = result.warningCount ? numberLabel(result.warningCount, "item") + " to review."
     : "No common formatting issues flagged.";
+  const entryLabel = result.entryCount === 1 ? "reference entry" : "reference entries";
   $(prefix + "reference-summary").textContent = numberLabel(result.count, "possible citation") + " found. " +
-    (result.hasList ? counts.format(result.matched) + " matched. " + counts.format(result.entryCount) + " reference entries recognised. " : "") + warnings;
+    (result.hasList ? counts.format(result.matched) + " matched. " + counts.format(result.entryCount) + " " + entryLabel + " recognised. " : "") + warnings;
   const issues = $(prefix + "reference-issues");
   issues.replaceChildren();
   if (!result.count && !result.hasList) {
