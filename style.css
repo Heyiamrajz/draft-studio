@@ -76,6 +76,10 @@ select { background: var(--white); max-width: 100%; min-height: 42px; padding: .
 .metrics div { padding: .6rem; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); }
 .metrics dt { color: var(--muted); font-size: .875rem; }
 .metrics dd { margin: 0; font-weight: 750; font-size: 1.25rem; }
+.review-score { margin-bottom: .75rem; padding: .65rem .75rem; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); }
+.review-score strong { color: var(--deep-green); font-size: 1.2rem; }
+.review-score p { margin: .3rem 0; color: var(--muted); font-size: .875rem; }
+.review-score button { margin-top: .3rem; }
 .issues { max-height: 310px; overflow: auto; }
 .issue { padding: .5rem .25rem; margin: 0; border-bottom: 1px solid var(--line); }
 .issue:last-child { border-bottom: 0; }
@@ -100,6 +104,14 @@ select { background: var(--white); max-width: 100%; min-height: 42px; padding: .
 .preview-label { display: block; font-weight: 750; margin-bottom: .35rem; }
 #preview { display: block; padding: .65rem; width: 100%; height: 9rem; border-radius: 9px; border: 1px solid var(--line); resize: vertical; background: var(--soft); }
 .preview-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
+.version-fields { display: grid; gap: .4rem; }
+.version-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.version-fields label { font-weight: 700; }
+.version-fields textarea { width: 100%; padding: .55rem .65rem; border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+.version-fields button { justify-self: start; margin-top: .2rem; }
+#meaning-summary, #meaning-alerts { margin: .45rem 0 .75rem; }
+#meaning-alerts { padding-left: 1.25rem; }
+.change-flags { display: block; margin-top: .4rem; color: #673632; }
 .status { min-height: 1.55rem; color: var(--green); margin: .55rem 0; font-size: .9rem; }
 details { border-top: 1px solid var(--line); padding: .75rem 0 1rem; }
 summary { width: fit-content; color: var(--green); font-weight: 700; scroll-margin-block-start: 1rem; }
@@ -117,6 +129,9 @@ summary { width: fit-content; color: var(--green); font-weight: 700; scroll-marg
 @media (max-width: 380px) {
   .controls > .primary { width: 100%; }
   .comparison { grid-template-columns: 1fr; }
+}
+@media (max-width: 430px) {
+  .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .muted { color: var(--muted); }
 .results .reference-heading { margin: 0; }

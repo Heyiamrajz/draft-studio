@@ -61,6 +61,7 @@
         <div class="tabs" role="tablist" aria-label="Review mode">
           <button type="button" id="check-tab" role="tab" aria-controls="check-panel" aria-selected="true">Check text</button>
           <button type="button" id="rewrite-tab" role="tab" aria-controls="rewrite-panel" aria-selected="false" tabindex="-1">Humanize</button>
+          <button type="button" id="compare-tab" role="tab" aria-controls="compare-panel" aria-selected="false" tabindex="-1">Final review</button>
           <button type="button" id="references-tab" role="tab" aria-controls="references-panel" aria-selected="false" tabindex="-1">References</button>
         </div>
         <section id="check-panel" role="tabpanel" aria-labelledby="check-tab" tabindex="0">
@@ -70,6 +71,12 @@
             <p>Check your draft for long sentences, repeated wording, and other patterns worth reviewing.</p>
           </div>
           <div class="results" id="check-results" hidden>
+            <div class="review-score">
+              <strong id="score"></strong>
+              <p id="score-details"></p>
+              <p>AI-written percentage: undetermined. These rules measure writing patterns.</p>
+              <button class="secondary" id="recommend-edits" type="button" hidden>Review suggested edits</button>
+            </div>
             <dl class="metrics" id="metrics"></dl>
             <h3>Patterns to review</h3>
             <div id="issues" class="issues"></div>
@@ -103,7 +110,30 @@
             <div class="preview-actions">
               <button class="secondary" type="button" id="copy">Copy text</button>
               <button class="secondary" type="button" id="use">Use in editor</button>
+              <button class="primary" type="button" id="review-preview">Review revised draft</button>
               <button class="text-button" type="button" id="download">Save .txt</button>
+            </div>
+          </div>
+        </section>
+        <section id="compare-panel" role="tabpanel" aria-labelledby="compare-tab" tabindex="0" hidden>
+          <div class="results">
+            <div class="version-fields">
+              <div class="version-heading"><label for="original-version">Previous version</label><button id="editor-to-original" class="text-button" type="button">Use editor as previous</button></div>
+              <textarea id="original-version" rows="4" spellcheck="false"></textarea>
+              <div class="version-heading"><label for="final-version">Final version</label><button id="editor-to-final" class="text-button" type="button">Use editor as final</button></div>
+              <textarea id="final-version" rows="4" spellcheck="false"></textarea>
+              <button id="compare-versions" class="primary" type="button">Compare versions</button>
+            </div>
+            <div id="compare-results" hidden>
+              <h3>Meaning check</h3>
+              <p id="meaning-summary"></p>
+              <ul id="meaning-alerts" hidden></ul>
+              <div id="changes"></div>
+              <button id="more-changes" class="text-button" type="button" hidden>Show more changes</button>
+              <h3>Laurea reference check</h3>
+              <p id="final-reference-summary" class="muted"></p>
+              <div id="final-reference-issues" class="issues"></div>
+              <p class="muted">Check source accuracy and any source types the tool did not recognise.</p>
             </div>
           </div>
         </section>
@@ -166,8 +196,9 @@
     <details id="method">
       <summary>How it works</summary>
       <div class="method-copy">
-        <p><strong>Check text</strong> counts words, sentences, and paragraphs, and points out long sentences and repeated terms. It measures writing style and gives no AI or human authorship percentage.</p>
+        <p><strong>Check text</strong> shows the percentage of sentences with a long sentence or a possible wording edit. It also lists repeated terms. The percentage describes writing patterns.</p>
         <p><strong>Humanize</strong> uses English and Finnish plain-language rules to suggest wording changes. Compare each edit in context and choose the ones that preserve your meaning. Use the protection list for names, technical terms, and phrases that need to stay exact.</p>
+        <p><strong>Final review</strong> compares the two drafts for wording changes, numbers, conditions, quotations, and citations. It checks common Laurea reference rules in the final version. Read changed passages to confirm their meaning.</p>
         <p><strong>Files.</strong> “Open file” extracts text from PDF, Word, and plain-text documents. Review the imported text, especially if the document has columns or tables. Scanned PDF pages need a searchable text layer. Revised drafts can be saved as plain text.</p>
         <p><strong>Privacy.</strong> File import and writing tools run entirely in this browser. The app does not upload, track, or keep a copy of your draft. Very large drafts depend on the memory available on your device.</p>
       </div>

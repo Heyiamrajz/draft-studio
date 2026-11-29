@@ -8,7 +8,7 @@ const status = $("status");
 const preview = $("preview");
 const protectedTerms = $("protected-terms");
 const suggestionsPerPage = 4;
-const modes = ["check", "rewrite", "references"];
+const modes = ["check", "rewrite", "compare", "references"];
 const actions = { check: "Check writing", rewrite: "Suggest edits", references: "Check references" };
 const worker = new Worker(new URL("./engine.js", document.currentScript.src));
 const pending = new Map();
@@ -21,6 +21,11 @@ let workerFailed = false;
 let rewrite = null;
 let previewRevision = 0;
 let activeImport;
+let expectedVersions;
+let comparisonChanges = [];
+let shownChanges = 0;
+const originalVersion = $("original-version");
+const finalVersion = $("final-version");
 
 const examples = {
   en: "In order to understand what students needed, we conducted an analysis of feedback from a large number of participants. We decided to review the feedback on a regular basis. As Rivera puts it, “students use feedback to plan their next steps” (2025, 34).\n\nPrior to making changes, we discussed the results with students. Due to the fact that some students worked evenings, we also offered a morning session.\n\nReferences\nRivera, M. 2025. Feedback in practice. Helsinki: Example Press.",
@@ -92,21 +97,24 @@ function selectMode(next, focus = false) {
     tab.tabIndex = selected ? 0 : -1;
     $(option + "-panel").hidden = !selected;
   }
-  run.textContent = actions[mode];
+  run.hidden = mode === "compare";
+  if (mode === "compare") {
+    if (!originalVersion.value && !finalVersion.value) originalVersion.value = draft.value;
+  } else run.textContent = actions[mode];
   if (focus) $(mode + "-tab").focus();
 }
 
-function locate(start, end) {
-  draft.focus();
-  draft.setSelectionRange(start, end);
+function locate(start, end, editor) {
+  editor.focus();
+  editor.setSelectionRange(start, end);
 }
 
-function issue(message, text, range) {
+function issue(message, text, range, editor = draft) {
   const row = element("p", "", "issue");
   if (range) {
     const link = element("button", message, "text-button");
     link.type = "button";
-    link.addEventListener("click", () => locate(range.start, range.end));
+    link.addEventListener("click", () => locate(range.start, range.end, editor));
     row.append(link);
   } else row.append(element("strong", message));
   if (text) row.append(element("small", text));
@@ -118,6 +126,11 @@ function numberLabel(number, noun) {
 }
 
 function renderCheck(result) {
+  const ratio = result.sentences ? Math.round(100 * result.flagged / result.sentences) : 0;
+  $("score").textContent = counts.format(ratio) + "% of sentences flagged for review";
+  $("score-details").textContent = counts.format(result.flagged) + " of " + counts.format(result.sentences) +
+    " sentences have 30 or more words or a suggested wording edit.";
+  $("recommend-edits").hidden = !result.editCount;
   const metrics = $("metrics");
   metrics.replaceChildren();
   const average = result.sentences ? counts.format(Math.round(10 * result.words / result.sentences) / 10) : "—";
@@ -152,7 +165,7 @@ function renderCheck(result) {
 }
 
 function setPreviewButtons(disabled) {
-  for (const id of ["copy", "use", "download"]) $(id).disabled = disabled;
+  for (const id of ["copy", "use", "review-preview", "download"]) $(id).disabled = disabled;
   if (!rewrite?.selected.size) $("use").disabled = true;
 }
 
@@ -236,19 +249,109 @@ function renderRewrite(source, edits) {
   renderPreview();
 }
 
-function renderReferences(result) {
-  $("reference-results").hidden = false;
-  $("reference-summary").textContent = numberLabel(result.count, "possible citation") + " found. " +
-    (result.warningCount ? numberLabel(result.warningCount, "item") + " to review." : "No common formatting issues flagged.");
-  const issues = $("reference-issues");
+function renderReferenceFindings(result, prefix = "", locateIn = draft) {
+  const warnings = result.warningCount ? numberLabel(result.warningCount, "item") + " to review."
+    : "No common formatting issues flagged.";
+  $(prefix + "reference-summary").textContent = numberLabel(result.count, "possible citation") + " found. " +
+    (result.hasList ? counts.format(result.matched) + " matched. " + counts.format(result.entryCount) + " reference entries recognised. " : "") + warnings;
+  const issues = $(prefix + "reference-issues");
   issues.replaceChildren();
-  for (const warning of result.warnings) issues.append(issue(warning.message, warning.excerpt, warning.start === undefined ? null : warning));
+  if (!result.count && !result.hasList) {
+    issues.append(element("p", "No citations or reference list were recognised. If the draft uses sources, check that they are cited.", "muted"));
+  }
+  for (const warning of result.warnings) {
+    issues.append(issue(warning.message, warning.excerpt, warning.start === undefined ? null : warning, locateIn));
+  }
   if (result.warningCount > result.warnings.length) {
     issues.append(element("p", "Showing the first " + result.warnings.length + " review items.", "muted"));
   }
 }
 
+function renderReferences(result) {
+  $("reference-results").hidden = false;
+  renderReferenceFindings(result);
+}
+
+function loadComparison(original, revised) {
+  expectedVersions = { original, revised };
+  originalVersion.value = original;
+  finalVersion.value = revised;
+  $("compare-results").hidden = true;
+}
+
+function showMoreChanges() {
+  const list = $("changes");
+  const end = Math.min(comparisonChanges.length, shownChanges + 6);
+  for (const change of comparisonChanges.slice(shownChanges, end)) {
+    const row = element("div", "", "suggestion");
+    const comparison = element("div", "", "comparison");
+    for (const [label, value] of [["Previous", change.original], ["Final", change.final]]) {
+      const part = element("p");
+      part.append(element("strong", label), value || "—");
+      comparison.append(part);
+    }
+    row.append(comparison);
+    if (change.flags.length) row.append(element("small", change.flags.join(" · "), "change-flags"));
+    list.append(row);
+  }
+  shownChanges = end;
+  $("more-changes").hidden = end >= comparisonChanges.length;
+}
+
+function renderComparison(result) {
+  const alerts = $("meaning-alerts");
+  alerts.replaceChildren();
+  for (const [changed, message] of [
+    [result.quoteChange, "Quoted wording changed. Compare it with the original source."],
+    [result.citationChange, "Recognised in-text citations changed."],
+    [result.referenceChange, "The reference list changed."]
+  ]) {
+    if (changed) alerts.append(element("li", message));
+  }
+  alerts.hidden = !alerts.children.length;
+  $("meaning-summary").textContent = result.exact ? "The two versions are identical."
+    : (result.onlySelected ? "The final text matches the edits you approved. " : "") +
+      (result.changes.length ? numberLabel(result.changes.length, "changed passage") + ". Read each change to confirm the meaning." :
+        "No changes were detected in the prose after normalising spacing. Review any citation or reference changes below.");
+  comparisonChanges = result.changes;
+  shownChanges = 0;
+  $("changes").replaceChildren();
+  showMoreChanges();
+  renderReferenceFindings(result.references, "final-", finalVersion);
+  $("compare-results").hidden = false;
+}
+
+async function compareDrafts() {
+  const original = originalVersion.value;
+  const revised = finalVersion.value;
+  if (!original.trim() || !revised.trim()) {
+    report("Enter both versions to compare them.");
+    (original.trim() ? finalVersion : originalVersion).focus();
+    return;
+  }
+  const button = $("compare-versions");
+  if (button.disabled) return;
+  const selectedLanguage = language.value;
+  const isCurrent = () => originalVersion.value === original && finalVersion.value === revised && language.value === selectedLanguage;
+  button.disabled = true;
+  $("compare-results").hidden = true;
+  report("Comparing drafts and checking final references…");
+  try {
+    const expected = expectedVersions?.original === original ? expectedVersions.revised : undefined;
+    const result = await request("compare", original, { revised, expected });
+    if (isCurrent()) {
+      renderComparison(result);
+      report("Final review ready.");
+    }
+  } catch {
+    if (isCurrent()) report("The versions could not be compared. Try again.");
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function processDraft() {
+  if (mode === "compare") return compareDrafts();
   if (working || activeImport) return;
   const source = draft.value;
   if (!source.trim()) {
@@ -259,12 +362,12 @@ async function processDraft() {
   const current = revision;
   const selected = mode;
   const terms = protectedTerms.value;
-  const isCurrent = () => current === revision && (selected !== "rewrite" || terms === protectedTerms.value);
+  const isCurrent = () => current === revision && (selected === "references" || terms === protectedTerms.value);
   working = true;
   run.disabled = true;
   report("Working on your draft…");
   try {
-    const result = await request(selected, source, selected === "rewrite" ? { protectedTerms: terms } : {});
+    const result = await request(selected, source, { protectedTerms: terms });
     if (!isCurrent()) return;
     if (selected === "check") renderCheck(result);
     if (selected === "rewrite") renderRewrite(source, result);
@@ -313,6 +416,8 @@ $("check-tab").closest("[role=tablist]").addEventListener("keydown", event => {
 draft.addEventListener("input", draftChanged);
 protectedTerms.addEventListener("input", () => {
   clearRewrite();
+  $("check-results").hidden = true;
+  $("check-empty").hidden = false;
   report("Run Suggest edits to apply your protection list.");
 });
 for (const [id, step] of [["previous-suggestions", -1], ["next-suggestions", 1]]) {
@@ -324,6 +429,9 @@ for (const [id, step] of [["previous-suggestions", -1], ["next-suggestions", 1]]
 language.addEventListener("change", () => {
   draft.lang = language.value;
   preview.lang = language.value;
+  originalVersion.lang = language.value;
+  finalVersion.lang = language.value;
+  $("compare-results").hidden = true;
   draftChanged();
 });
 $("sample").addEventListener("click", () => {
@@ -375,11 +483,31 @@ $("file").addEventListener("change", async ({ currentTarget }) => {
   }
 });
 run.addEventListener("click", processDraft);
+$("recommend-edits").addEventListener("click", () => {
+  selectMode("rewrite", true);
+  processDraft();
+});
+$("review-preview").addEventListener("click", () => {
+  loadComparison(rewrite.source, preview.value);
+  selectMode("compare", true);
+  compareDrafts();
+});
+$("compare-versions").addEventListener("click", compareDrafts);
+$("more-changes").addEventListener("click", showMoreChanges);
+for (const [field, id] of [[originalVersion, "editor-to-original"], [finalVersion, "editor-to-final"]]) {
+  field.addEventListener("input", () => { $("compare-results").hidden = true; });
+  $(id).addEventListener("click", () => {
+    field.value = draft.value;
+    $("compare-results").hidden = true;
+    field.focus();
+  });
+}
 draft.addEventListener("keydown", event => {
   if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) processDraft();
 });
 $("copy").addEventListener("click", () => copyText(preview));
 $("use").addEventListener("click", () => {
+  loadComparison(rewrite.source, preview.value);
   draft.value = preview.value;
   draftChanged();
   draft.focus();

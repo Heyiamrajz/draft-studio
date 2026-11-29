@@ -147,23 +147,38 @@ function applyEdits(text, edits) {
   return fragments.join("");
 }
 
-function analyze(text, language) {
+function* paragraphsOf(text) {
+  for (const match of text.matchAll(/[^\r\n]+(?:\r?\n(?![ \t]*\r?\n)[^\r\n]+)*/g)) {
+    if (/\S/.test(match[0])) yield match;
+  }
+}
+
+function* sentencesOf(text, language) {
+  if (text.length < 8192 && sentenceSegmenters[language]) {
+    yield* sentenceSegmenters[language].segment(text);
+  } else {
+    for (const match of text.matchAll(/(?:\d+\.\d+|[^.!?…])+(?:[.!?…]+["”’]*)?|[.!?…]+/g)) {
+      yield { segment: match[0], index: match.index };
+    }
+  }
+}
+
+function analyze(text, language, protectedTerms = "") {
   let words = 0;
   let sentences = 0;
   let paragraphs = 0;
   let longCount = 0;
+  let flagged = 0;
   const examples = [];
   const frequencies = new Map();
   const listStart = referenceIndex(text);
   const body = text.slice(0, listStart);
-  for (const paragraph of body.matchAll(/[^\r\n]+(?:\r?\n(?![ \t]*\r?\n)[^\r\n]+)*/g)) {
+  const edits = findEdits(body, language, protectedTerms);
+  let editIndex = 0;
+  for (const paragraph of paragraphsOf(body)) {
     const raw = paragraph[0];
-    if (!/\S/.test(raw)) continue;
     paragraphs++;
-    const segments = raw.length < 8192 && sentenceSegmenters[language]
-      ? sentenceSegmenters[language].segment(raw)
-      : [...raw.matchAll(/[^.!?…]+(?:[.!?…]+["”’]*)?/g)].map(match => ({ segment: match[0], index: match.index }));
-    for (const { segment, index } of segments) {
+    for (const { segment, index } of sentencesOf(raw, language)) {
       let length = 0;
       for (const match of segment.matchAll(wordPattern)) {
         length++;
@@ -179,6 +194,9 @@ function analyze(text, language) {
       if (!length) continue;
       words += length;
       sentences++;
+      const start = paragraph.index + index;
+      while (editIndex < edits.length && edits[editIndex].end <= start) editIndex++;
+      if (length >= 30 || edits[editIndex]?.start < start + segment.length) flagged++;
       if (length < 30) continue;
       longCount++;
       if (examples.length < 6) {
@@ -189,36 +207,104 @@ function analyze(text, language) {
   }
   const repeated = [...frequencies.values()].filter(entry => entry.count >= 3)
     .sort((left, right) => right.count - left.count || left.start - right.start).slice(0, 6);
-  return { words, sentences, paragraphs, longCount, examples, repeated, excludedReferences: listStart < text.length };
+  return { words, sentences, paragraphs, longCount, examples, repeated, flagged, editCount: edits.length, excludedReferences: listStart < text.length };
 }
+
+const normalized = text => text.replace(/\s+/g, " ").trim();
+const normalizedYear = year => year.replace(/\s+/g, "").toLowerCase();
+const fullAuthorKey = author => normalized(author.replace(/,\s*$/u, "")).toLowerCase();
+const authorKey = author => normalized(author.replace(/\s+et al\.?/iu, "")
+  .split(/\s+(?:&|and|ja)\s+|,/iu)[0]).toLowerCase();
+const citationYear = new RegExp("(?<![\\p{N}/])" + yearSource + "(?=[,.;\\s)]|$)", "iu");
+const entryPattern = new RegExp("^([\\p{L}\\p{N}].*?)\\.\\s+(" + yearSource + ")(?:\\.?\\s|\\.?$)", "iu");
 
 function checkReferences(text) {
   const index = referenceIndex(text);
   const body = text.slice(0, index);
   const hasList = index < text.length;
   const inText = [];
+  const citations = [];
   const warnings = [];
   const addWarning = (message, match, excerpt = match[0]) => {
     warnings.push({ message, start: match.index, end: match.index + match[0].length, excerpt: excerpt.trim().slice(0, 120) });
   };
 
-  for (const match of body.matchAll(/\([^()\n]{1,250}\)/g)) {
-    const inside = match[0].slice(1, -1);
-    const year = new RegExp("(?<![\\p{N}/])" + yearSource + "(?=[,.;\\s)]|$)", "iu").exec(inside);
-    if (!year) continue;
-    const author = inside.slice(0, year.index).trim();
-    const tail = inside.slice(year.index + year[0].length).trim();
-    if (author && !/^[\p{L}\p{N}][\p{L}\p{N}\p{M} .,’&'–…-]*$/u.test(author)) continue;
-    if (!author && !/[\p{L}\p{M}.]$/u.test(body.slice(Math.max(0, match.index - 40), match.index).trimEnd())) continue;
-    if (tail && !/^[,.;]|^(?:pp?\.|\d)/i.test(tail)) continue;
-    inText.push(match);
-    if (author.endsWith(",")) addWarning("Remove the comma between the author and the year.", match);
-    if (/^,?\s*pp?\.\s*\d/i.test(tail)) {
-      addWarning("Use a comma and the page number without p. or pp.", match);
-    } else if (/^\d/.test(tail)) {
-      addWarning("Put a comma between the year and the page or locator.", match);
-    } else if (/^,\s*\d+\s*[–—]\s*\d+/.test(tail)) {
-      addWarning("Use a hyphen for a consecutive page range.", match);
+  const entries = [];
+  if (hasList) {
+    let section = 0;
+    const headingEnd = text.indexOf("\n", index);
+    const list = headingEnd < 0 ? "" : text.slice(headingEnd + 1);
+    for (const line of list.matchAll(/[^\r\n]+/g)) {
+      const value = line[0].trim();
+      if (/^(?:published sources|unpublished sources|julkaistut lähteet|julkaisemattomat lähteet)\s*:?$/iu.test(value)) section++;
+      const match = entryPattern.exec(value);
+      if (match) {
+        const authors = [...match[1].matchAll(/(?:^|[,;&]\s*)([\p{L}\p{M}][\p{L}\p{M} .’'-]*),\s*(?:\p{Lu}\.\s*)*\p{Lu}\.?(?=\s*[,;&]|$)/gu)]
+          .map(author => author[1]);
+        const key = authors.length ? fullAuthorKey(authors[0]) : fullAuthorKey(match[1]);
+        entries.push({ key, authors, year: normalizedYear(match[2]), section, text: value,
+          start: headingEnd + 1 + line.index, end: headingEnd + 1 + line.index + line[0].length });
+      }
+    }
+  }
+  const entriesByYear = new Map();
+  for (const entry of entries) {
+    if (!entriesByYear.has(entry.year)) entriesByYear.set(entry.year, new Map());
+    const byAuthor = entriesByYear.get(entry.year);
+    byAuthor.set(entry.key, entry);
+  }
+  const citedEntries = new Set();
+  const uncertainYears = new Set();
+  let matched = 0;
+
+  for (const match of body.matchAll(/\([^()]{1,250}\)/g)) {
+    for (const source of match[0].slice(1, -1).split(";")) {
+      const inside = normalized(source);
+      const year = citationYear.exec(inside);
+      if (!year) continue;
+      const author = inside.slice(0, year.index).trim();
+      const tail = inside.slice(year.index + year[0].length).trim();
+      if (author && !/^[\p{L}\p{N}][\p{L}\p{N}\p{M} .,’&'–…-]*$/u.test(author)) continue;
+      const preceding = normalized(body.slice(Math.max(0, match.index - 140), match.index));
+      if (!author && !/[\p{L}\p{M}.”"»’]$/u.test(preceding)) continue;
+      if (tail && !/^[,.;]|^(?:pp?\.|\d)/i.test(tail)) continue;
+      inText.push(match);
+      const date = normalizedYear(year[0]);
+      const byAuthor = entriesByYear.get(date);
+      const candidate = authorKey(author);
+      const narrative = preceding.match(/(?:[\p{Lu}][\p{L}\p{M}’'-]*)(?: +[\p{Lu}][\p{L}\p{M}’'-]*)*(?: et al\.)?$/u)?.[0];
+      const prior = preceding.toLowerCase().replace(/\s+et al\.?$/u, "");
+      const narrativeGroup = preceding.match(/([\p{Lu}][\p{L}\p{M}’'-]*(?:,\s*[\p{Lu}][\p{L}\p{M}’'-]*)*(?:\s+(?:and|ja|&)\s+[\p{Lu}][\p{L}\p{M}’'-]*)+)$/u)?.[1];
+      const entry = candidate
+        ? byAuthor?.get(fullAuthorKey(author)) ?? byAuthor?.get(candidate)
+        : byAuthor?.get(authorKey(narrativeGroup ?? "")) ??
+          [...(byAuthor?.values() ?? [])].find(item => prior === item.key || prior.endsWith(" " + item.key));
+      citations.push((candidate || entry?.key || narrativeGroup || narrative || "") + " " + inside);
+      if (entry) {
+        const names = author || narrativeGroup || narrative || "";
+        const matchesAll = entry.authors.every(name => new RegExp("(?<![\\p{L}\\p{M}])" + escapeRegExp(name) + "(?![\\p{L}\\p{M}])", "iu").test(names));
+        if (!matchesAll && entry.authors.length === 2) {
+          addWarning("Include both authors in the in-text citation.", match);
+        }
+        if (!matchesAll && entry.authors.length >= 3 && entry.authors.length <= 5 && !citedEntries.has(entry)) {
+          addWarning("Include all surnames in the first citation of a source with three to five authors.", match);
+        }
+        citedEntries.add(entry);
+        matched++;
+      } else if (hasList && (candidate || narrative)) {
+        addWarning("Possible missing reference-list entry for " + (author.replace(/,\s*$/u, "") || narrativeGroup || narrative) + " (" + date + ").", match);
+      } else if (!author) {
+        uncertainYears.add(date);
+      }
+      if (author.endsWith(",")) addWarning("Remove the comma between the author and the year.", match);
+      if (entry?.authors.length > 1 && /\s+and\s+/u.test(author)) addWarning("Use & between authors inside parentheses in an English Laurea citation.", match);
+      if (/^,?\s*pp?\.\s*\d/i.test(tail)) {
+        addWarning("Use a comma and the page number without p. or pp.", match);
+      } else if (/^\d/.test(tail)) {
+        addWarning("Put a comma between the year and the page or locator.", match);
+      } else if (/^,\s*\d+\s*[–—]\s*\d+/.test(tail)) {
+        addWarning("Use a hyphen for a consecutive page range.", match);
+      }
     }
   }
 
@@ -232,26 +318,93 @@ function checkReferences(text) {
     warnings.unshift({ message: "Add or check the References section at the end of the draft." });
   }
   if (hasList) {
-    const lines = text.slice(index).split(/\r?\n/);
-    const entries = [];
-    const entryPattern = new RegExp("^([\\p{L}\\p{N}][^.!?]*?)(?:\\..*?)?\\. +(" + yearSource + ")(?:\\. |\\s*$)", "iu");
-    for (const line of lines.slice(1)) {
-      const found = entryPattern.exec(line.trim());
-      if (found) entries.push(found[1].split(",")[0].trim());
-    }
+    if (!entries.length) warnings.push({ message: "No author–date entries could be recognised under the References heading. Check this section manually." });
     const collator = new Intl.Collator("en", { sensitivity: "base" });
-    if (entries.some((entry, index) => index > 0 && collator.compare(entries[index - 1], entry) > 0)) {
+    if (entries.some((entry, index) => index > 0 && entries[index - 1].section === entry.section && collator.compare(entries[index - 1].key, entry.key) > 0)) {
       warnings.push({ message: "Review the alphabetical order of the recognised reference entries." });
     }
+    for (const entry of entries) {
+      if (citedEntries.has(entry) || uncertainYears.has(entry.year)) continue;
+      warnings.push({ message: "No matching in-text citation was recognised for this reference entry.", excerpt: entry.text.slice(0, 120), start: entry.start, end: entry.end });
+    }
   }
-  return { count: inText.length, hasList, warnings: warnings.slice(0, 20), warningCount: warnings.length };
+  return { count: inText.length, matched, entryCount: entries.length, hasList, warnings: warnings.slice(0, 20), warningCount: warnings.length,
+    citations, referenceText: normalized(text.slice(index)) };
 }
 
-function answer({ kind, text, language, edits, protectedTerms = "" }) {
-  if (kind === "check") return analyze(text, language);
+function comparisonSentences(text, language) {
+  const result = [];
+  for (const [paragraph] of paragraphsOf(text.slice(0, referenceIndex(text)))) {
+    for (const { segment } of sentencesOf(paragraph, language)) {
+      const value = normalized(segment);
+      if (value) result.push(value);
+    }
+  }
+  return result;
+}
+
+const criticalWords = /(?<![\p{L}\p{M}])(?:not|never|neither|no|none|without|cannot|must|should|may|might|could|can|will|only|except|unless|because|despite|although|if|until|before|after|less|more|at least|at most|provided that|increase[ds]?|decrease[ds]?|all|some|most|likely|unlikely|possibly|probably|ei|eivät|eikä|emme|älä|ilman|vain|voi|voisi|saattaa|täytyy|pitää|ehkä|jos|ellei|jollei|koska|vaikka|ennen|jälkeen|ainakin|enintään|enemmän|vähemmän|kaikki|osa|todennäköisesti)(?![\p{L}\p{M}])|n['’]t(?![\p{L}\p{M}])/giu;
+const quantities = /[-+−]?\d+(?:[.,]\d+)*(?:\s?[%€$])?/gu;
+const valuesOf = (text, pattern) => [...text.toLowerCase().matchAll(pattern)].map(match => match[0].replace(/\s/g, "")).join("\n");
+
+function compareVersions(text, revised, language, expected) {
+  const originalSentences = comparisonSentences(text, language);
+  const finalSentences = comparisonSentences(revised, language);
+  const changes = [];
+  let originalIndex = 0;
+  let finalIndex = 0;
+  while (originalIndex < originalSentences.length || finalIndex < finalSentences.length) {
+    const before = originalSentences[originalIndex];
+    const after = finalSentences[finalIndex];
+    if (before === after) {
+      originalIndex++;
+      finalIndex++;
+      continue;
+    }
+    let originalCount = Number(before !== undefined);
+    let finalCount = Number(after !== undefined);
+    // Match a nearby unchanged sentence to keep insertions and deletions aligned.
+    let distance = 13;
+    for (let left = 0; left < distance && originalIndex + left < originalSentences.length; left++) {
+      for (let right = 0; left + right < distance && finalIndex + right < finalSentences.length; right++) {
+        if (originalSentences[originalIndex + left] !== finalSentences[finalIndex + right]) continue;
+        originalCount = left;
+        finalCount = right;
+        distance = left + right;
+        break;
+      }
+    }
+    const original = originalSentences.slice(originalIndex, originalIndex + originalCount).join(" ");
+    const final = finalSentences.slice(finalIndex, finalIndex + finalCount).join(" ");
+    const flags = [];
+    if (!original || !final || originalCount !== finalCount) flags.push("Content added, removed, or split");
+    if (valuesOf(original, quantities) !== valuesOf(final, quantities)) flags.push("Numbers, dates, or quantities changed");
+    if (valuesOf(original, criticalWords) !== valuesOf(final, criticalWords)) flags.push("Check conditions, negation, and certainty");
+    changes.push({ original, final, flags });
+    originalIndex += originalCount;
+    finalIndex += finalCount;
+  }
+  const originalReferences = checkReferences(text);
+  const references = text === revised ? originalReferences : checkReferences(revised);
+  const quotes = new RegExp(quoteSource.replaceAll("\\n", ""), "gu");
+  const quotationsOf = draft => [...draft.slice(0, referenceIndex(draft)).matchAll(quotes)].map(match => normalized(match[0])).join("\n");
+  return {
+    exact: text === revised,
+    onlySelected: expected !== undefined && expected === revised,
+    changes,
+    citationChange: originalReferences.citations.join("\n") !== references.citations.join("\n"),
+    referenceChange: originalReferences.referenceText !== references.referenceText,
+    quoteChange: quotationsOf(text) !== quotationsOf(revised),
+    references
+  };
+}
+
+function answer({ kind, text, language, edits, protectedTerms = "", revised, expected }) {
+  if (kind === "check") return analyze(text, language, protectedTerms);
   if (kind === "rewrite") return findEdits(text, language, protectedTerms);
   if (kind === "references") return checkReferences(text);
   if (kind === "preview") return applyEdits(text, edits);
+  if (kind === "compare") return compareVersions(text, revised, language, expected);
   throw new Error("Unknown request");
 }
 
